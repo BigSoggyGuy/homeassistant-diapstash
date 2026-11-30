@@ -1,4 +1,4 @@
-# Architecture — DiapStash v1.1.6
+# Architecture — DiapStash v1.1.8
 
 ## Data flow
 
@@ -61,6 +61,6 @@ The `current_diaper` sensor exposes attributes by mapping these fields in `senso
 
 ## Compatibility
 
-- Baseline `manifest.json`: `version: 1.1.6`.
+- Baseline `manifest.json`: `version: 1.1.8`.
 - Baseline `hacs.json`: `homeassistant: 2026.6.0`.
 - No external requirements listed in the integration manifest; Home Assistant provides its runtime dependencies.

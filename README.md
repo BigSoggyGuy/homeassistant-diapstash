@@ -2,7 +2,7 @@
 
 Custom Home Assistant integration for DiapStash Cloud Sync.
 
-Current development version: **1.1.6**
+Current stable version: **1.1.8**
 
 ## Features
 
@@ -273,8 +273,3 @@ DiapStash refresh tokens rotate. Do not use the same OAuth authorization in mult
 Diagnostics expose only safe authentication metadata such as whether credentials and a refresh token are present, the token type, expiry timestamps, and the latest refresh result. Access tokens, refresh tokens and client secrets remain redacted.
 
 The integration is read-only. Stock additions are handled through DiapStash deep links, not API write access.
-
-
-## Development notes
-
-This development build adds diagnostic attributes for current change tags and notes.

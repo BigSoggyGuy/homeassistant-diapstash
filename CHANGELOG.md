@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.6
+## v1.1.8
 
 ### Changed
 
@@ -11,6 +11,10 @@
 - Preserve an existing refresh token when DiapStash omits one from a refresh response and store a returned replacement token.
 - Distinguish transient token-endpoint failures from permanent authentication failures before starting reauthentication.
 - Add redacted OAuth refresh metadata to diagnostics without exposing tokens or client secrets.
+
+### Notes
+
+- This production release includes the changes previously published as the v1.1.6 and v1.1.7 development pre-releases.
 
 ## v1.1.5
 
