@@ -1,18 +1,20 @@
-"""Isolated tests for API request optimization helpers."""
+"""Isolated tests for API requests and OAuth refresh handling."""
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from importlib.util import module_from_spec, spec_from_file_location
+from importlib import import_module
+import json
 from pathlib import Path
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, patch, sentinel
 
 
 def _install_import_stubs() -> None:
-    """Install the minimum dependency surface needed to import api.py."""
+    """Provide the dependencies used by the API and OAuth modules."""
     aiohttp = ModuleType("aiohttp")
 
     class ClientError(Exception):
@@ -21,13 +23,17 @@ def _install_import_stubs() -> None:
     class ClientResponseError(ClientError):
         """aiohttp response error stub."""
 
+        def __init__(self, **kwargs: object) -> None:
+            super().__init__(kwargs.get("message"))
+            self.__dict__.update(kwargs)
+
     aiohttp.ClientError = ClientError
     aiohttp.ClientResponseError = ClientResponseError
-    sys.modules.setdefault("aiohttp", aiohttp)
 
     homeassistant = ModuleType("homeassistant")
     homeassistant.__path__ = []
     core = ModuleType("homeassistant.core")
+    credentials = ModuleType("homeassistant.components.application_credentials")
     exceptions = ModuleType("homeassistant.exceptions")
     helpers = ModuleType("homeassistant.helpers")
     helpers.__path__ = []
@@ -41,7 +47,15 @@ def _install_import_stubs() -> None:
     class ConfigEntryAuthFailed(Exception):
         """Authentication failure stub."""
 
-    class OAuth2TokenRequestReauthError(Exception):
+    # HA's OAuth errors are also aiohttp response errors. This inheritance
+    # matters when a token request catches ClientResponseError.
+    class OAuth2TokenRequestError(ClientResponseError):
+        """Generic OAuth failure stub."""
+
+    class OAuth2TokenRequestTransientError(OAuth2TokenRequestError):
+        """Temporary OAuth failure stub."""
+
+    class OAuth2TokenRequestReauthError(OAuth2TokenRequestError, ConfigEntryAuthFailed):
         """Permanent OAuth refresh failure stub."""
 
     class OAuth2Session:
@@ -54,32 +68,114 @@ def _install_import_stubs() -> None:
         BINARY_SENSOR = "binary_sensor"
 
     core.HomeAssistant = HomeAssistant
+    credentials.AuthorizationServer = credentials.ClientCredential = object
     exceptions.ConfigEntryAuthFailed = ConfigEntryAuthFailed
+    exceptions.OAuth2TokenRequestError = OAuth2TokenRequestError
+    exceptions.OAuth2TokenRequestTransientError = OAuth2TokenRequestTransientError
     exceptions.OAuth2TokenRequestReauthError = OAuth2TokenRequestReauthError
     aiohttp_client.async_get_clientsession = lambda _hass: None
+    oauth2_flow.AbstractOAuth2Implementation = object
+    oauth2_flow.LocalOAuth2ImplementationWithPkce = object
     oauth2_flow.OAuth2Session = OAuth2Session
     const.Platform = Platform
 
-    sys.modules.setdefault("homeassistant", homeassistant)
-    sys.modules.setdefault("homeassistant.core", core)
-    sys.modules.setdefault("homeassistant.exceptions", exceptions)
-    sys.modules.setdefault("homeassistant.helpers", helpers)
-    sys.modules.setdefault("homeassistant.helpers.aiohttp_client", aiohttp_client)
-    sys.modules.setdefault("homeassistant.helpers.config_entry_oauth2_flow", oauth2_flow)
-    sys.modules.setdefault("homeassistant.const", const)
+    for module in (
+        aiohttp, homeassistant, core, credentials, exceptions, helpers,
+        aiohttp_client, oauth2_flow, const,
+    ):
+        sys.modules[module.__name__] = module
 
 
-_install_import_stubs()
-INTEGRATION_PATH = Path(__file__).resolve().parents[1] / "custom_components" / "diapstash"
-PACKAGE_NAME = "diapstash_api_testpkg"
-PACKAGE = ModuleType(PACKAGE_NAME)
-PACKAGE.__path__ = [str(INTEGRATION_PATH)]
-sys.modules[PACKAGE_NAME] = PACKAGE
-SPEC = spec_from_file_location(f"{PACKAGE_NAME}.api", INTEGRATION_PATH / "api.py")
-assert SPEC is not None and SPEC.loader is not None
-API = module_from_spec(SPEC)
-sys.modules[SPEC.name] = API
-SPEC.loader.exec_module(API)
+with patch.dict(sys.modules):
+    _install_import_stubs()
+    PACKAGE = ModuleType("diapstash_api_testpkg")
+    integration_path = Path(__file__).resolve().parents[1] / "custom_components" / "diapstash"
+    PACKAGE.__path__ = [str(integration_path)]
+    sys.modules[PACKAGE.__name__] = PACKAGE
+    API = import_module(f"{PACKAGE.__name__}.api")
+    AUTH = import_module(f"{PACKAGE.__name__}.application_credentials")
+
+
+class TestTokenRequests(unittest.IsolatedAsyncioTestCase):
+    """Exercise the actual token POST handling without network access."""
+
+    def setUp(self) -> None:
+        self.impl = AUTH.DiapStashOAuth2Implementation()
+        self.impl.hass = sentinel.hass
+        self.impl.client_id = sentinel.client_id
+        self.impl.client_secret = None
+        self.impl.token_url = AUTH.OAUTH2_TOKEN
+        self.post = AsyncMock()
+        http = SimpleNamespace(post=self.post)
+        self.enterContext(patch.object(AUTH, "async_get_clientsession", return_value=http))
+
+    async def test_refresh_errors_reach_first_data_request(self) -> None:
+        session = SimpleNamespace(
+            implementation=self.impl, token={"refresh_token": sentinel.current}
+        )
+
+        async def ensure_valid() -> None:
+            session.token = await self.impl._async_refresh_token(session.token)
+
+        session.async_ensure_token_valid = ensure_valid
+        client = API.DiapStashApiClient(self.impl.hass, session)
+        for status, code, expected in (
+            (400, "invalid_grant", AUTH.OAuth2TokenRequestReauthError),
+            (400, "temporarily_unavailable", AUTH.OAuth2TokenRequestTransientError),
+            (429, "slow_down", AUTH.OAuth2TokenRequestTransientError),
+            (503, "server_error", AUTH.OAuth2TokenRequestTransientError),
+            (400, "invalid_request", AUTH.OAuth2TokenRequestError),
+        ):
+            with self.subTest(status=status, code=code):
+                self.post.reset_mock()
+                self.post.return_value = SimpleNamespace(
+                    status=status,
+                    request_info=None,
+                    headers={},
+                    history=(),
+                    text=AsyncMock(return_value=json.dumps({"error": code})),
+                )
+                with (
+                    self.assertLogs(AUTH.__name__, level="WARNING"),
+                    self.assertRaises(expected) as ctx,
+                ):
+                    await client.async_get_latest_change()
+                self.assertIs(type(ctx.exception), expected)
+                self.assertEqual(self.impl.last_refresh_error_code, code)
+                self.assertEqual(self.impl.last_refresh_error_status, status)
+                self.post.assert_awaited_once()
+
+    async def test_http_exception_without_oauth_body_remains_retryable(self) -> None:
+        self.post.side_effect = AUTH.ClientResponseError(
+            status=503, message="unavailable", request_info=None, headers={}, history=()
+        )
+        with self.assertRaises(AUTH.OAuth2TokenRequestTransientError):
+            await self.impl._async_refresh_token({"refresh_token": sentinel.current})
+        self.assertEqual(self.impl.last_refresh_error_code, "http_error")
+
+    async def test_incomplete_response_does_not_replace_stored_token(self) -> None:
+        token = {"refresh_token": sentinel.current}
+        self.post.return_value = SimpleNamespace(
+            status=200, json=AsyncMock(return_value={"expires_in": 3600})
+        )
+        with self.assertRaises(AUTH.ClientError) as ctx:
+            await self.impl._async_refresh_token(token)
+        self.assertNotIsInstance(ctx.exception, AUTH.OAuth2TokenRequestError)
+        self.assertIs(token["refresh_token"], sentinel.current)
+
+    async def test_refresh_uses_latest_replacement_across_requests(self) -> None:
+        token = {"refresh_token": sentinel.current}
+        for response, sent, retained in (
+            ({}, sentinel.current, sentinel.current),
+            ({"refresh_token": sentinel.replacement}, sentinel.current, sentinel.replacement),
+            ({}, sentinel.replacement, sentinel.replacement),
+        ):
+            body = {"access_token": sentinel.access, "expires_in": 3600, **response}
+            self.post.return_value = SimpleNamespace(status=200, json=AsyncMock(return_value=body))
+            token = await self.impl._async_refresh_token(token)
+            self.assertIs(self.post.await_args.kwargs["data"]["refresh_token"], sent)
+            self.assertIs(token["refresh_token"], retained)
+            self.assertEqual(self.impl.last_refresh_token_rotated, sent is not retained)
 
 
 class TestApiOptimizationHelpers(unittest.TestCase):
@@ -131,7 +227,7 @@ class TestApiRequestFlow(unittest.IsolatedAsyncioTestCase):
 
         class Session:
             async def async_refresh_token(self) -> None:
-                raise API.OAuth2TokenRequestReauthError("invalid grant")
+                raise API.OAuth2TokenRequestReauthError(message="invalid grant")
 
         client.oauth_session = Session()
         with self.assertRaises(API.ConfigEntryAuthFailed):

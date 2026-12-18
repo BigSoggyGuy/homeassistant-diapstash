@@ -14,7 +14,6 @@ from homeassistant.components.application_credentials import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import (
-    OAuth2TokenRequestConnectionError,
     OAuth2TokenRequestError,
     OAuth2TokenRequestReauthError,
     OAuth2TokenRequestTransientError,
@@ -129,6 +128,10 @@ class DiapStashOAuth2Implementation(LocalOAuth2ImplementationWithPkce):
                     domain=DOMAIN,
                 )
 
+        except OAuth2TokenRequestError:
+            # HA OAuth errors also inherit ClientResponseError. Preserve the
+            # classification from the response body, especially invalid_grant.
+            raise
         except ClientResponseError as err:
             if is_refresh:
                 self.last_refresh_error_code = "http_error"
@@ -185,7 +188,9 @@ class DiapStashOAuth2Implementation(LocalOAuth2ImplementationWithPkce):
             None,
             "",
         ):
-            raise OAuth2TokenRequestConnectionError(domain=self.service_domain)
+            # HA 2026.6 handles ClientError directly. Newer OAuth helpers map
+            # it to OAuth2TokenRequestConnectionError during refresh.
+            raise ClientError("Incomplete DiapStash OAuth refresh response")
 
         self.last_refresh_at = time.time()
         self.last_refresh_token_rotated = bool(response_token.get("refresh_token"))

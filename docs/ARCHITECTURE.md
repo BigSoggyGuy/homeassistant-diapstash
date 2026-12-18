@@ -1,4 +1,4 @@
-# Architecture — DiapStash v1.1.8
+# Architecture — DiapStash v1.1.9 (development)
 
 ## Data flow
 
@@ -42,6 +42,7 @@ The `current_diaper` sensor exposes attributes by mapping these fields in `senso
 - Refresh responses are merged with the stored token: an omitted `refresh_token` retains the current value and a returned replacement rotates it. Safe runtime diagnostics record only rotation state, timing, status and OAuth error identifiers.
 - Read API requests retry on HTTP 401 after refresh and must surface persistent auth issues to HA reauthentication.
 - HTTP 429, server failures and OAuth temporary-unavailability errors remain transient; only credential, grant, scope or authorization failures start reauthentication.
+- Home Assistant's `OAuth2TokenRequestError` subclasses also inherit from `aiohttp.ClientResponseError`. Pass them through unchanged so the coordinator receives the reauthentication or transient error selected from the OAuth response body. An HTTP 400 status alone cannot distinguish these cases.
 - HTTP 429 responses stop API-base fallback and activate a local request block for the server-provided reset delay.
 - Regular coordinator updates do not paginate through the complete change history. They use the official latest-change and aggregate statistics endpoints.
 - OIDC `sub` is decoded locally (`token.py`) for *identification only*; do not use this unverified decoding for authorization or JWT cryptographic validation.
@@ -61,6 +62,6 @@ The `current_diaper` sensor exposes attributes by mapping these fields in `senso
 
 ## Compatibility
 
-- Baseline `manifest.json`: `version: 1.1.8`.
+- Development `manifest.json`: `version: 1.1.9`.
 - Baseline `hacs.json`: `homeassistant: 2026.6.0`.
 - No external requirements listed in the integration manifest; Home Assistant provides its runtime dependencies.

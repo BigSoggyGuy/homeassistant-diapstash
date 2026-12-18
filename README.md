@@ -4,6 +4,8 @@ Custom Home Assistant integration for DiapStash Cloud Sync.
 
 Current stable version: **1.1.8**
 
+Development version: **1.1.9** (OAuth reauthentication fix)
+
 ## Features
 
 - OAuth2 / PKCE login through Home Assistant
@@ -262,7 +264,7 @@ Use a DiapStash client with the application type **API Server** and a non-empty 
 
 DiapStash API Server refresh tokens have a seven-day lifetime and are conditionally rotated after roughly 70 percent of that lifetime. Home Assistant retains the current refresh token when a refresh response omits one and stores a replacement when DiapStash rotates it. A continuously running integration should therefore remain authenticated as long as refreshes continue successfully. Reauthentication is still required if Home Assistant is offline past the refresh-token lifetime, the API client secret is regenerated, access is revoked, or the token is used and rotated by another client.
 
-If token refresh fails with a permanent authentication error, Home Assistant will start a reauthentication flow for the existing config entry.
+If token refresh fails with a permanent authentication error such as `invalid_grant`, follow the reauthentication prompt in Home Assistant for the existing entry. Keep the entry and its entities in place. Retrying alone cannot restore a revoked or expired refresh token.
 
 During reauthentication, log in with the same DiapStash account. The integration checks the account identifier and updates the existing entry instead of creating a new one.
 
