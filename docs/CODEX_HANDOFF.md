@@ -1,6 +1,6 @@
 # Codex-Übergabe — DiapStash Home Assistant Integration
 
-**Übergabestand:** Release-Basis `v1.1.8`; `v1.1.5` war der vorherige produktive Ausgangspunkt, `v1.1.6` und `v1.1.7` waren Development-Pre-Releases. Die tatsächliche GitHub-Release-/Tag-Lage muss separat geprüft werden; eine Versionsnummer oder Commit-Nachricht beweist keine öffentliche Veröffentlichung.
+**Übergabestand:** Release-Basis `v1.2.0` mit den OAuth-Korrekturen aus dem Development-Pre-Release `v1.1.9`. Der vorherige produktive Stand war `v1.1.8`. Den Veröffentlichungsstatus direkt auf GitHub prüfen.
 
 ## Ziel des Projekts
 
@@ -71,7 +71,7 @@ GitHub: `https://github.com/BigSoggyGuy/homeassistant-diapstash`. Domain: `diaps
 ## Freigabe- und Arbeitsregeln
 
 - Nach Wunsch des Besitzers neue Features/Fixes **ausschließlich im `dev` oder `dev/*`-Branch**, nicht direkt auf `main`.
-- Version 1.1.8 ist die aktuelle Release-Basis. Release-/Tag-Status separat gegen GitHub überprüfen.
+- Version 1.2.0 ist die aktuelle Release-Basis. Release-/Tag-Status separat gegen GitHub überprüfen.
 - Keine heimlichen Versionssprünge, Releases, Merges oder Pushes.
 - Zuerst vorhandenen Zustand testen, dann Änderungen mit kleinem Diff und Regressionstests.
 - Keine echten Secrets / Tokens in Dateien oder Logs speichern oder ausgeben.

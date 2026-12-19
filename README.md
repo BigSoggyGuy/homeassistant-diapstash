@@ -2,9 +2,7 @@
 
 Custom Home Assistant integration for DiapStash Cloud Sync.
 
-Current stable version: **1.1.8**
-
-Development version: **1.1.9** (OAuth reauthentication fix)
+Current stable version: **1.2.0**
 
 ## Features
 

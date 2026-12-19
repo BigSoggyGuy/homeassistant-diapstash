@@ -1,11 +1,15 @@
 # Changelog
 
-## v1.1.9 (development)
+## v1.2.0
 
 ### Fixed
 
 - Preserve OAuth error codes during token refresh so Home Assistant requests reauthentication for `invalid_grant` and retries temporary failures.
 - Handle incomplete refresh responses without importing an exception unavailable in Home Assistant 2026.6.
+
+### Notes
+
+- This production release includes the fixes previously published as the v1.1.9 development pre-release.
 
 ## v1.1.8
 
